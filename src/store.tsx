@@ -30,6 +30,7 @@ type Action =
   | { t: 'setRate'; rate: PublicState['rate'] }
   | { t: 'setRecurring'; recurring: Recurring[] }
   | { t: 'replaceAll'; state: PublicState }
+  | { t: 'materialize' }
   | { t: 'applyRemote'; upserts: Rec[]; deletes: { kind: Kind; id: string }[] }
 
 function reducer(s: PublicState, a: Action): PublicState {
@@ -61,6 +62,7 @@ function reducer(s: PublicState, a: Action): PublicState {
     case 'setRate': return { ...s, rate: a.rate }
     case 'setRecurring': return { ...s, recurring: a.recurring }
     case 'replaceAll': return a.state
+    case 'materialize': return materializeRecurring(s)
     case 'applyRemote': return applyRecords(s, a.upserts, a.deletes)
   }
 }
@@ -133,6 +135,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [rateLoading, setRateLoading] = useState(false)
 
   useEffect(() => { localStorage.setItem(LS_STATE, JSON.stringify(state)) }, [state])
+
+  // si la app quedó abierta y cambió el mes, generar los gastos fijos nuevos
+  useEffect(() => {
+    const on = () => { if (document.visibilityState === 'visible') dispatch({ t: 'materialize' }) }
+    document.addEventListener('visibilitychange', on)
+    return () => document.removeEventListener('visibilitychange', on)
+  }, [])
 
   const refreshRate = useCallback(async () => {
     setRateLoading(true)

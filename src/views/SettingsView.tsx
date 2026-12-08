@@ -8,7 +8,7 @@ import { todayISO } from '../lib/dates'
 import { inYear, yearsOf } from '../lib/archive'
 import { backupName, makeBackup, parseBackup, restoreInto, type Backup } from '../lib/backup'
 import { Modal, useToast } from '../components/ui'
-import type { Expense } from '../types'
+import type { Expense, Recurring } from '../types'
 
 function download(name: string, text: string, type = 'text/csv;charset=utf-8') {
   const a = document.createElement('a')
@@ -25,6 +25,7 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
   const [accPw, setAccPw] = useState(false)
   const bfile = useRef<HTMLInputElement>(null)
   const [archive, setArchive] = useState(false)
+  const [rec, setRec] = useState<Recurring | null>(null)
   const [pending, setPending] = useState<Backup | null>(null)
   const [lastBackup, setLastBackup] = useState(() => localStorage.getItem('gastos.lastBackup'))
   const daysSince = lastBackup ? Math.floor((Date.now() - new Date(lastBackup).getTime()) / 864e5) : null
@@ -103,8 +104,11 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
 
       <section className="card stack"><h2>Gastos fijos</h2>
         {state.recurring.length === 0 ? <div className="small muted">Al cargar un gasto, tildá “Repetir todos los meses” (ej. alquiler) y aparece acá.</div> :
-          <ul className="list">{state.recurring.map((r) => <li key={r.id}><div className="grow"><div>{catById(r.categoryId)?.icon} {r.description}</div><div className="small muted">día {r.dayOfMonth} de cada mes · {state.names[r.who]}</div></div><b className="num">{fmtARS(r.amount)}</b>
-            <button className="btn ghost sm danger" onClick={() => dispatch({ t: 'setRecurring', recurring: state.recurring.filter((x) => x.id !== r.id) })}>Quitar</button></li>)}</ul>}
+          <ul className="list">{state.recurring.map((r) => (
+            <li key={r.id} role="button" tabIndex={0} style={{ cursor: 'pointer' }} aria-label={`Editar gasto fijo ${r.description}`}
+              onClick={() => setRec(r)} onKeyDown={(k) => (k.key === 'Enter' || k.key === ' ') && (k.preventDefault(), setRec(r))}>
+              <div className="grow"><div>{catById(r.categoryId)?.icon} {r.description}</div><div className="small muted">día {r.dayOfMonth} de cada mes · {state.names[r.who]}</div></div>
+              <b className="num">{fmtARS(r.amount)}</b><span className="muted" aria-hidden>✎</span></li>))}</ul>}
         <button className="btn" onClick={goCats} style={{ alignSelf: 'flex-start' }}>🏷️ Editar categorías</button></section>
 
       <section className="card stack"><h2>🛟 Copia de seguridad completa</h2>
@@ -142,6 +146,7 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
         Versión {__BUILD__} · sincronización: {sync.status === 'disabled' ? <b className="bad">NO configurada (faltan las claves de Supabase en esta versión)</b> : <b className="good">configurada</b>}
       </div>
 
+      {rec && <RecurringModal rec={rec} onClose={() => setRec(null)} onDone={(m) => { setRec(null); toast.show(m) }} />}
       {archive && <ArchiveModal onBackup={downloadBackup} onClose={() => setArchive(false)} onDone={(m) => { setArchive(false); toast.show(m) }} />}
       {pending && (
         <Modal title="¿Restaurar esta copia?" onClose={() => setPending(null)}>
@@ -236,6 +241,48 @@ function ArchiveModal({ onBackup, onClose, onDone }: { onBackup: () => void; onC
           <button className="btn primary" disabled={!saved || typed.trim() !== year || !rows.length} onClick={() => { dispatch({ t: 'archiveYear', year }); onDone(`Año ${year} archivado: ${rows.length} gastos borrados`) }}>Archivar y borrar</button>
         </div>
       </div>
+    </Modal>
+  )
+}
+
+function RecurringModal({ rec, onClose, onDone }: { rec: Recurring; onClose: () => void; onDone: (m: string) => void }) {
+  const { state, dispatch } = useApp()
+  const month = todayISO().slice(0, 7)
+  const thisMonth = state.expenses.find((e) => e.recurringId === rec.id && e.date.startsWith(month))
+  const [amount, setAmount] = useState(String(rec.amount))
+  const [desc, setDesc] = useState(rec.description)
+  const [cat, setCat] = useState(rec.categoryId)
+  const [day, setDay] = useState(String(rec.dayOfMonth))
+  const [who, setWho] = useState(rec.who)
+  const [apply, setApply] = useState(true)
+  const value = parseAmount(amount); const d = Number(day)
+  const valid = Number.isFinite(value) && value > 0 && Number.isInteger(d) && d >= 1 && d <= 31 && state.categories.some((c) => c.id === cat)
+  return (
+    <Modal title="Editar gasto fijo" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => {
+        e.preventDefault(); if (!valid) return
+        const next = { ...rec, amount: value, description: desc.trim() || rec.description, categoryId: cat, dayOfMonth: d, who }
+        dispatch({ t: 'setRecurring', recurring: state.recurring.map((x) => (x.id === rec.id ? next : x)) })
+        if (apply && thisMonth) dispatch({ t: 'updateExpense', e: { ...thisMonth, amount: next.amount, description: next.description, categoryId: next.categoryId, who: next.who } })
+        onDone('Gasto fijo actualizado')
+      }}>
+        <label className="field"><span>Monto mensual</span><input className="input num" inputMode="decimal" autoFocus value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ''))} /></label>
+        <label className="field"><span>Descripción</span><input className="input" value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
+        <div><div className="small muted" style={{ marginBottom: 6 }}>Categoría</div>
+          <div className="chips" role="radiogroup" aria-label="Categoría">{state.categories.map((c) => <button type="button" key={c.id} role="radio" aria-checked={cat === c.id} className={'chip' + (cat === c.id ? ' on' : '')} onClick={() => setCat(c.id)}><span aria-hidden>{c.icon}</span>{c.name}</button>)}</div></div>
+        <div className="row wrap">
+          <label className="field" style={{ width: 120 }}><span>Día del mes</span><input className="input num" inputMode="numeric" value={day} onChange={(e) => setDay(e.target.value.replace(/\D/g, '').slice(0, 2))} /></label>
+          <div className="seg" role="group" aria-label="Quién paga" style={{ alignSelf: 'flex-end' }}>{(['a', 'b'] as const).map((p) => <button type="button" key={p} className={who === p ? 'on' : ''} onClick={() => setWho(p)}>{state.names[p]}</button>)}</div>
+        </div>
+        {thisMonth
+          ? <label className="row"><input type="checkbox" checked={apply} onChange={(e) => setApply(e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--primary)' }} /><span>Aplicar también al gasto de este mes ({fmtARS(thisMonth.amount)})</span></label>
+          : <div className="small muted">Este mes todavía no se generó. El cambio se usa desde la próxima vez.</div>}
+        <div className="small muted">Los meses anteriores no se modifican. Para corregir uno puntual, tocalo en la pestaña Gastos.</div>
+        <div className="row between wrap">
+          <button type="button" className="btn danger" onClick={() => { if (confirm(`¿Dejar de repetir “${rec.description}”? Los gastos ya cargados se conservan.`)) { dispatch({ t: 'setRecurring', recurring: state.recurring.filter((x) => x.id !== rec.id) }); onDone('Gasto fijo quitado') } }}>🗑 Quitar</button>
+          <div className="row"><button type="button" className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" disabled={!valid}>Guardar</button></div>
+        </div>
+      </form>
     </Modal>
   )
 }
