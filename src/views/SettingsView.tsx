@@ -1,0 +1,110 @@
+import { useRef, useState } from 'react'
+import { uid, useApp } from '../store'
+import { rateNote } from '../App'
+import { fmtARS, parseAmount } from '../lib/format'
+import { expensesToCSV, parseCSV } from '../lib/csv'
+import { norm, suggestCategory } from '../lib/categorize'
+import { todayISO } from '../lib/dates'
+import { Modal, useToast } from '../components/ui'
+import type { Expense } from '../types'
+
+function download(name: string, text: string, type = 'text/csv;charset=utf-8') {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([text], { type }))
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+export default function SettingsView({ goCats }: { goCats: () => void }) {
+  const { state, dispatch, refreshRate, rateLoading, vault, catById } = useApp()
+  const toast = useToast()
+  const file = useRef<HTMLInputElement>(null)
+  const [manual, setManual] = useState('')
+  const [pwModal, setPwModal] = useState(false)
+
+  const importCSV = async (f: File) => {
+    const rows = parseCSV(await f.text())
+    const [head, ...body] = rows
+    const idx = (k: string) => head.findIndex((h) => norm(h).startsWith(k))
+    const [iF, iM, iD, iC, iQ] = [idx('fecha'), idx('monto'), idx('desc'), idx('cat'), idx('quien')]
+    if (iF < 0 || iM < 0) return toast.show('El CSV necesita columnas “fecha” y “monto”')
+    const out: Expense[] = []
+    for (const r of body) {
+      const date = r[iF]?.trim(); const amount = parseAmount(r[iM] ?? '')
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !(amount > 0)) continue
+      const description = (iD >= 0 ? r[iD] : '')?.trim() || 'Gasto importado'
+      const byName = iC >= 0 ? state.categories.find((c) => norm(c.name) === norm(r[iC] ?? '')) : undefined
+      const categoryId = byName?.id ?? suggestCategory(description, state.categories, state.learned) ?? state.categories[state.categories.length - 1].id
+      const who = iQ >= 0 && norm(r[iQ] ?? '') === norm(state.names.b) ? 'b' : 'a'
+      out.push({ id: uid(), amount, description, categoryId, date, who, createdAt: Date.now() })
+    }
+    out.forEach((e) => dispatch({ t: 'addExpense', e }))
+    toast.show(`${out.length} gastos importados`)
+  }
+
+  return (
+    <div className="stack" style={{ maxWidth: 720 }}>
+      <h1>Ajustes</h1>
+
+      <section className="card stack"><h2>Nosotros</h2>
+        <div className="grid g2">
+          {(['a', 'b'] as const).map((p) => <label key={p} className="field"><span>Persona {p === 'a' ? '1' : '2'}</span>
+            <input className="input" value={state.names[p]} onChange={(e) => dispatch({ t: 'setNames', names: { ...state.names, [p]: e.target.value } })} /></label>)}
+        </div>
+        <div><div className="small muted" style={{ marginBottom: 6 }}>Este dispositivo es de…</div>
+          <div className="seg">{(['a', 'b'] as const).map((p) => <button key={p} className={state.me === p ? 'on' : ''} onClick={() => dispatch({ t: 'setMe', me: p })}>{state.names[p]}</button>)}</div></div>
+      </section>
+
+      <section className="card stack"><h2>Tema</h2>
+        <div className="seg" role="group" aria-label="Tema">
+          {([['system', 'Automático'], ['light', '☀️ Claro'], ['dark', '🌙 Oscuro']] as const).map(([v, l]) => <button key={v} className={state.theme === v ? 'on' : ''} onClick={() => dispatch({ t: 'setTheme', theme: v })}>{l}</button>)}
+        </div></section>
+
+      <section className="card stack"><h2>Dólar blue</h2>
+        <div className="row between wrap"><div><b className="num" style={{ fontSize: '1.4rem' }}>{fmtARS(state.rate.value)}</b><div className="small muted">{rateNote(state.rate)}</div></div>
+          <button className="btn" onClick={refreshRate} disabled={rateLoading}>{rateLoading ? 'Actualizando…' : '↻ Actualizar ahora'}</button></div>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); const v = parseAmount(manual); if (v > 0) { dispatch({ t: 'setRate', rate: { value: v, updatedAt: Date.now(), source: 'manual' } }); setManual('') } }}>
+          <input className="input num" inputMode="decimal" placeholder="Poner un valor a mano (si no hay internet)" value={manual} onChange={(e) => setManual(e.target.value.replace(/[^\d.,]/g, ''))} /><button className="btn">Fijar</button></form>
+        <div className="small muted">Se actualiza solo cada 15 minutos (fuente: dolarapi.com, precio de venta).</div></section>
+
+      <section className="card stack"><h2>Gastos fijos</h2>
+        {state.recurring.length === 0 ? <div className="small muted">Al cargar un gasto, tildá “Repetir todos los meses” (ej. alquiler) y aparece acá.</div> :
+          <ul className="list">{state.recurring.map((r) => <li key={r.id}><div className="grow"><div>{catById(r.categoryId)?.icon} {r.description}</div><div className="small muted">día {r.dayOfMonth} de cada mes · {state.names[r.who]}</div></div><b className="num">{fmtARS(r.amount)}</b>
+            <button className="btn ghost sm danger" onClick={() => dispatch({ t: 'setRecurring', recurring: state.recurring.filter((x) => x.id !== r.id) })}>Quitar</button></li>)}</ul>}
+        <button className="btn" onClick={goCats} style={{ alignSelf: 'flex-start' }}>🏷️ Editar categorías</button></section>
+
+      <section className="card stack"><h2>Datos</h2>
+        <div className="row wrap">
+          <button className="btn" onClick={() => download(`gastos-${todayISO()}.csv`, expensesToCSV(state.expenses, state.categories, state.names))}>⬇ Exportar gastos (CSV)</button>
+          <button className="btn" onClick={() => file.current?.click()}>⬆ Importar gastos (CSV)</button>
+          <input ref={file} type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importCSV(f); e.target.value = '' }} />
+        </div>
+        <div className="small muted">Formato: <code>fecha,monto,descripcion,categoria,quien</code> (fecha AAAA-MM-DD). Funciona en Excel y Google Sheets.</div></section>
+
+      <section className="card stack"><h2>🔒 Bóveda cifrada</h2>
+        {vault.status === 'none' ? <div className="small muted">Todavía no creaste la bóveda. Se crea desde la pestaña “Ahorros”.</div> : (
+          <div className="row wrap">
+            {vault.status === 'unlocked' && <><button className="btn" onClick={() => setPwModal(true)}>Cambiar clave maestra</button><button className="btn" onClick={vault.lock}>Bloquear ahora</button></>}
+            <button className="btn danger" onClick={() => { if (confirm('Esto BORRA ahorros e inversiones de este dispositivo y no se puede deshacer. ¿Seguro?')) vault.reset() }}>Borrar bóveda</button>
+          </div>)}
+        <div className="small muted">Se bloquea sola a los 5 minutos sin actividad.</div></section>
+
+      {pwModal && <PwModal onClose={() => setPwModal(false)} onDone={() => { setPwModal(false); toast.show('Clave actualizada') }} />}
+      {toast.node}
+    </div>
+  )
+}
+
+function PwModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { vault } = useApp()
+  const [a, setA] = useState(''); const [b, setB] = useState('')
+  return (
+    <Modal title="Cambiar clave maestra" onClose={onClose}>
+      <form className="stack" onSubmit={async (e) => { e.preventDefault(); await vault.changePassword(a); onDone() }}>
+        <label className="field"><span>Nueva clave (mín. 8)</span><input className="input" type="password" autoComplete="new-password" value={a} onChange={(e) => setA(e.target.value)} /></label>
+        <label className="field"><span>Repetir</span><input className="input" type="password" autoComplete="new-password" value={b} onChange={(e) => setB(e.target.value)} /></label>
+        <div className="small muted">La clave de respaldo sigue siendo la misma.</div>
+        <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" disabled={a.length < 8 || a !== b}>Cambiar</button></div>
+      </form>
+    </Modal>
+  )
+}
