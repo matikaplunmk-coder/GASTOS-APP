@@ -106,6 +106,10 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
           </div>)}
         <div className="small muted">Se bloquea sola a los 5 minutos sin actividad.</div></section>
 
+      <div className="small muted" style={{ textAlign: 'center' }}>
+        Versión {__BUILD__} · sincronización: {sync.status === 'disabled' ? <b className="bad">NO configurada (faltan las claves de Supabase en esta versión)</b> : <b className="good">configurada</b>}
+      </div>
+
       {pwModal && <PwModal onClose={() => setPwModal(false)} onDone={() => { setPwModal(false); toast.show('Clave actualizada') }} />}
       {toast.node}
     </div>
