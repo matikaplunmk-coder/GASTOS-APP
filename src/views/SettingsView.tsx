@@ -5,6 +5,7 @@ import { fmtARS, parseAmount } from '../lib/format'
 import { expensesToCSV, parseCSV } from '../lib/csv'
 import { norm, suggestCategory } from '../lib/categorize'
 import { todayISO } from '../lib/dates'
+import { backupName, makeBackup, parseBackup, restoreInto, type Backup } from '../lib/backup'
 import { Modal, useToast } from '../components/ui'
 import type { Expense } from '../types'
 
@@ -21,6 +22,19 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
   const [manual, setManual] = useState('')
   const [pwModal, setPwModal] = useState(false)
   const [accPw, setAccPw] = useState(false)
+  const bfile = useRef<HTMLInputElement>(null)
+  const [pending, setPending] = useState<Backup | null>(null)
+  const [lastBackup, setLastBackup] = useState(() => localStorage.getItem('gastos.lastBackup'))
+  const daysSince = lastBackup ? Math.floor((Date.now() - new Date(lastBackup).getTime()) / 864e5) : null
+
+  const downloadBackup = () => {
+    download(backupName(), JSON.stringify(makeBackup(state, vault.envelope), null, 2), 'application/json')
+    const now = new Date().toISOString(); localStorage.setItem('gastos.lastBackup', now); setLastBackup(now)
+    toast.show('Copia descargada. Guardala en tu Drive o mail.')
+  }
+  const readBackup = async (f: File) => {
+    try { setPending(parseBackup(await f.text())) } catch (e) { toast.show(e instanceof Error ? e.message : 'No se pudo leer el archivo') }
+  }
 
   const importCSV = async (f: File) => {
     const rows = parseCSV(await f.text())
@@ -91,6 +105,18 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
             <button className="btn ghost sm danger" onClick={() => dispatch({ t: 'setRecurring', recurring: state.recurring.filter((x) => x.id !== r.id) })}>Quitar</button></li>)}</ul>}
         <button className="btn" onClick={goCats} style={{ alignSelf: 'flex-start' }}>🏷️ Editar categorías</button></section>
 
+      <section className="card stack"><h2>🛟 Copia de seguridad completa</h2>
+        <div className="small muted">Un solo archivo con gastos, sueldos, categorías y gastos fijos. Los ahorros e inversiones van dentro, <b>cifrados</b>: sirven solo con tu clave.</div>
+        <div className={'small ' + (daysSince === null || daysSince > 30 ? 'bad' : 'muted')}>
+          {daysSince === null ? 'Todavía no hiciste ninguna copia en este dispositivo.' : daysSince === 0 ? 'Última copia: hoy.' : `Última copia: hace ${daysSince} día${daysSince === 1 ? '' : 's'}${daysSince > 30 ? ' — te conviene hacer una nueva.' : '.'}`}
+        </div>
+        <div className="row wrap">
+          <button className="btn primary" onClick={downloadBackup}>⬇ Descargar copia completa</button>
+          <button className="btn" onClick={() => bfile.current?.click()}>⬆ Restaurar desde una copia</button>
+          <input ref={bfile} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void readBackup(f); e.target.value = '' }} />
+        </div>
+        <div className="small muted">El archivo muestra tus gastos y sueldos sin cifrar. Guardalo en un lugar privado.</div></section>
+
       <section className="card stack"><h2>Datos</h2>
         <div className="row wrap">
           <button className="btn" onClick={() => download(`gastos-${todayISO()}.csv`, expensesToCSV(state.expenses, state.categories, state.names))}>⬇ Exportar gastos (CSV)</button>
@@ -111,6 +137,27 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
         Versión {__BUILD__} · sincronización: {sync.status === 'disabled' ? <b className="bad">NO configurada (faltan las claves de Supabase en esta versión)</b> : <b className="good">configurada</b>}
       </div>
 
+      {pending && (
+        <Modal title="¿Restaurar esta copia?" onClose={() => setPending(null)}>
+          <div className="stack">
+            <p style={{ margin: 0 }}>Copia del <b>{pending.exportedAt ? new Date(pending.exportedAt).toLocaleString('es-AR') : 'fecha desconocida'}</b>:</p>
+            <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+              <li>{pending.data.expenses.length} gastos · {pending.data.incomes.length} sueldos cargados</li>
+              <li>{pending.data.categories.length} categorías · {pending.data.recurring.length} gastos fijos</li>
+              <li>Ahorros e inversiones: {pending.vault ? 'incluidos (cifrados)' : 'no incluidos'}</li>
+            </ul>
+            <p className="bad" style={{ margin: 0 }}><b>Esto reemplaza lo que hay ahora{sync.status === 'ready' ? ', en todos los dispositivos de la pareja' : ''}.</b> Lo que cargaste después de esa copia se pierde. Si dudás, descargá primero una copia de lo actual.</p>
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button className="btn" onClick={() => setPending(null)}>Cancelar</button>
+              <button className="btn primary" onClick={() => {
+                dispatch({ t: 'replaceAll', state: restoreInto(state, pending) })
+                if (pending.vault) vault.restore(pending.vault)
+                setPending(null); toast.show('Copia restaurada')
+              }}>Restaurar</button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {accPw && <AccountPwModal onClose={() => setAccPw(false)} onDone={() => { setAccPw(false); toast.show('Contraseña actualizada') }} />}
       {pwModal && <PwModal onClose={() => setPwModal(false)} onDone={() => { setPwModal(false); toast.show('Clave actualizada') }} />}
       {toast.node}

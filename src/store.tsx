@@ -103,6 +103,8 @@ interface Ctx {
   vault: {
     status: VaultStatus
     data: VaultData | null
+    envelope: VaultEnvelope | null
+    restore: (env: VaultEnvelope) => void
     create: (password: string) => Promise<string>
     unlock: (secret: string) => Promise<void>
     lock: () => void
@@ -182,7 +184,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
 
   const vault = useMemo<Ctx['vault']>(() => ({
-    status, data,
+    status, data, envelope,
+    restore: (env) => { localStorage.setItem('gastos.vault.beforeRestore', localStorage.getItem(LS_VAULT) ?? ''); unlocked.current = null; setData(null); persist(env) },
     create: async (password) => {
       const { envelope: env, recoveryKey, unlocked: u } = await createVault(password, emptyVault())
       unlocked.current = u; persist(env); setData(u.data)
