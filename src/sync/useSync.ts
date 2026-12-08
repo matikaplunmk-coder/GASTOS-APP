@@ -15,6 +15,10 @@ export interface SyncApi {
   busy: boolean
   error?: string
   activity: 'idle' | 'syncing' | 'error'
+  recovering: boolean
+  notice?: string
+  sendReset: (email: string) => Promise<void>
+  setNewPassword: (password: string) => Promise<void>
   signIn: (email: string, password: string) => Promise<void>
   signUp: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
@@ -38,6 +42,8 @@ const msg = (e: unknown) => {
   if (/invalid login/i.test(m)) return 'Email o contraseña incorrectos.'
   if (/already registered|already been registered/i.test(m)) return 'Ese email ya tiene cuenta: usá “Ingresar”.'
   if (/password/i.test(m) && /6|short|least/i.test(m)) return 'La contraseña es muy corta (mínimo 6 caracteres).'
+  if (/rate limit|too many|seconds/i.test(m)) return 'Demasiados intentos. Esperá un minuto y probá de nuevo.'
+  if (/same password|different from the old/i.test(m)) return 'La contraseña nueva tiene que ser distinta de la anterior.'
   if (/signups? not allowed|disabled/i.test(m)) return 'Los registros nuevos están desactivados.'
   if (/fetch|network/i.test(m)) return 'Sin conexión. Probá de nuevo.'
   return m
@@ -51,6 +57,8 @@ export function useSync({ state, dispatch, envelope, adoptEnvelope }: Deps): Syn
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [notice, setNotice] = useState<string>()
+  const [recovering, setRecovering] = useState(false)
   const [activity, setActivity] = useState<'idle' | 'syncing' | 'error'>('idle')
   const [skipped, setSkipped] = useState(() => localStorage.getItem(SKIP) === '1')
 
@@ -63,7 +71,7 @@ export function useSync({ state, dispatch, envelope, adoptEnvelope }: Deps): Syn
   useEffect(() => {
     if (!sb) return
     void sb.auth.getSession().then(({ data }) => { setSession(data.session); setLoaded(true) })
-    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s))
+    const { data } = sb.auth.onAuthStateChange((ev, s) => { setSession(s); if (ev === 'PASSWORD_RECOVERY') setRecovering(true) })
     return () => data.subscription.unsubscribe()
   }, [sb])
 
@@ -169,13 +177,23 @@ export function useSync({ state, dispatch, envelope, adoptEnvelope }: Deps): Syn
   }, [state, ready, flush])
 
   const run = async (fn: () => Promise<void>) => {
-    setBusy(true); setError(undefined)
+    setBusy(true); setError(undefined); setNotice(undefined)
     try { await fn() } catch (e) { setError(msg(e)) } finally { setBusy(false) }
   }
 
   return useMemo<SyncApi>(() => ({
     status: !sb ? 'disabled' : !loaded ? 'loading' : !session ? 'signedout' : hh === undefined ? 'loading' : hh === null ? 'nohousehold' : 'ready',
-    skipped, email: session?.user.email, inviteCode: hh?.code, person: hh?.person, busy, error, activity,
+    skipped, email: session?.user.email, inviteCode: hh?.code, person: hh?.person, busy, error, activity, recovering, notice,
+    sendReset: (email) => run(async () => {
+      const { error: e } = await sb!.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: window.location.origin })
+      if (e) throw e
+      setNotice('Listo. Si ese email tiene cuenta, te mandamos un enlace para elegir una contraseña nueva. Revisá también spam.')
+    }),
+    setNewPassword: (password) => run(async () => {
+      const { error: e } = await sb!.auth.updateUser({ password }); if (e) throw e
+      setRecovering(false)
+      history.replaceState(null, '', window.location.pathname)
+    }),
     signIn: (email, password) => run(async () => { const { error: e } = await sb!.auth.signInWithPassword({ email: email.trim().toLowerCase(), password }); if (e) throw e }),
     signUp: (email, password) => run(async () => {
       const { data, error: e } = await sb!.auth.signUp({ email: email.trim().toLowerCase(), password }); if (e) throw e
@@ -188,5 +206,5 @@ export function useSync({ state, dispatch, envelope, adoptEnvelope }: Deps): Syn
     pushVault: (env) => { if (sb && hh) void sb.from('vaults').upsert({ household_id: hh.id, envelope: env }).then(({ error: e }) => e && setActivity('error')) },
     deleteVault: () => { if (sb && hh) void sb.from('vaults').delete().eq('household_id', hh.id) },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [sb, loaded, session, hh, skipped, busy, error, activity, loadHousehold])
+  }), [sb, loaded, session, hh, skipped, busy, error, activity, recovering, notice, loadHousehold])
 }

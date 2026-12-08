@@ -20,6 +20,7 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
   const file = useRef<HTMLInputElement>(null)
   const [manual, setManual] = useState('')
   const [pwModal, setPwModal] = useState(false)
+  const [accPw, setAccPw] = useState(false)
 
   const importCSV = async (f: File) => {
     const rows = parseCSV(await f.text())
@@ -49,7 +50,7 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
         <section className="card stack"><h2>☁️ Cuenta y sincronización</h2>
           {sync.status === 'ready' ? <>
             <div className="row between wrap"><div><div>{sync.email}</div><div className="small muted">{sync.activity === 'syncing' ? 'Sincronizando…' : sync.activity === 'error' ? '⚠️ No se pudo sincronizar (se reintenta solo)' : '✓ Sincronizado'}</div></div>
-              <button className="btn" onClick={() => void sync.signOut()}>Cerrar sesión</button></div>
+              <div className="row wrap"><button className="btn" onClick={() => setAccPw(true)}>Cambiar contraseña</button><button className="btn" onClick={() => void sync.signOut()}>Cerrar sesión</button></div></div>
             <div className="card" style={{ background: 'var(--surface-2)', boxShadow: 'none' }}>
               <div className="small muted">Código para invitar a tu pareja</div>
               <div className="row between"><b className="num" style={{ fontSize: '1.3rem', letterSpacing: '.08em' }}>{sync.inviteCode}</b>
@@ -110,6 +111,7 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
         Versión {__BUILD__} · sincronización: {sync.status === 'disabled' ? <b className="bad">NO configurada (faltan las claves de Supabase en esta versión)</b> : <b className="good">configurada</b>}
       </div>
 
+      {accPw && <AccountPwModal onClose={() => setAccPw(false)} onDone={() => { setAccPw(false); toast.show('Contraseña actualizada') }} />}
       {pwModal && <PwModal onClose={() => setPwModal(false)} onDone={() => { setPwModal(false); toast.show('Clave actualizada') }} />}
       {toast.node}
     </div>
@@ -126,6 +128,23 @@ function PwModal({ onClose, onDone }: { onClose: () => void; onDone: () => void 
         <label className="field"><span>Repetir</span><input className="input" type="password" autoComplete="new-password" value={b} onChange={(e) => setB(e.target.value)} /></label>
         <div className="small muted">La clave de respaldo sigue siendo la misma.</div>
         <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" disabled={a.length < 8 || a !== b}>Cambiar</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+function AccountPwModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { sync } = useApp()
+  const [a, setA] = useState(''); const [show, setShow] = useState(false)
+  return (
+    <Modal title="Cambiar contraseña de la cuenta" onClose={onClose}>
+      <form className="stack" onSubmit={async (e) => { e.preventDefault(); await sync.setNewPassword(a); onDone() }}>
+        <label className="field"><span>Contraseña nueva (mínimo 6)</span>
+          <div className="row"><input className="input" type={show ? 'text' : 'password'} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={a} onChange={(e) => setA(e.target.value)} />
+            <button type="button" className="btn sm" onClick={() => setShow(!show)}>{show ? 'Ocultar' : 'Mostrar'}</button></div></label>
+        <div className="small muted">Es la contraseña para entrar a la cuenta. No cambia la clave de la bóveda de ahorros.</div>
+        {sync.error && <div className="small bad" role="alert">{sync.error}</div>}
+        <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" disabled={a.length < 6 || sync.busy}>Cambiar</button></div>
       </form>
     </Modal>
   )

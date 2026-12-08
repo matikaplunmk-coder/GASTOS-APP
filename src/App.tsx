@@ -27,7 +27,7 @@ export default function App() {
   const [route, setRoute] = useState<Route>(() => (isDesktop() ? 'dash' : 'add'))
   useEffect(() => { window.scrollTo(0, 0) }, [route])
 
-  const gated = sync.status === 'loading' || ((sync.status === 'signedout' || sync.status === 'nohousehold') && !sync.skipped)
+  const gated = sync.recovering || sync.status === 'loading' || ((sync.status === 'signedout' || sync.status === 'nohousehold') && !sync.skipped)
   if (gated) return <AuthGate />
 
   const view = {
