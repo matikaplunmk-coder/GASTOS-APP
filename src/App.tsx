@@ -7,6 +7,7 @@ import VaultView from './views/VaultView'
 import CategoriesView from './views/CategoriesView'
 import SettingsView from './views/SettingsView'
 import { fmtARS } from './lib/format'
+import AuthGate from './components/AuthGate'
 
 type Route = 'add' | 'dash' | 'balance' | 'vault' | 'cats' | 'settings'
 const NAV: { id: Route; label: string; ico: string; mobile: boolean }[] = [
@@ -21,10 +22,13 @@ const NAV: { id: Route; label: string; ico: string; mobile: boolean }[] = [
 const isDesktop = () => window.matchMedia('(min-width: 900px)').matches
 
 export default function App() {
-  const { state } = useApp()
+  const { state, sync } = useApp()
   // celu: abre en "Cargar" · compu: abre en el análisis
   const [route, setRoute] = useState<Route>(() => (isDesktop() ? 'dash' : 'add'))
   useEffect(() => { window.scrollTo(0, 0) }, [route])
+
+  const gated = sync.status === 'loading' || ((sync.status === 'signedout' || sync.status === 'nohousehold') && !sync.skipped)
+  if (gated) return <AuthGate />
 
   const view = {
     add: <AddView />,

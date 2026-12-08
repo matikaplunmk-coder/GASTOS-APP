@@ -15,7 +15,7 @@ function download(name: string, text: string, type = 'text/csv;charset=utf-8') {
 }
 
 export default function SettingsView({ goCats }: { goCats: () => void }) {
-  const { state, dispatch, refreshRate, rateLoading, vault, catById } = useApp()
+  const { state, dispatch, refreshRate, rateLoading, vault, catById, sync } = useApp()
   const toast = useToast()
   const file = useRef<HTMLInputElement>(null)
   const [manual, setManual] = useState('')
@@ -44,6 +44,24 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
   return (
     <div className="stack" style={{ maxWidth: 720 }}>
       <h1>Ajustes</h1>
+
+      {sync.status !== 'disabled' && (
+        <section className="card stack"><h2>☁️ Cuenta y sincronización</h2>
+          {sync.status === 'ready' ? <>
+            <div className="row between wrap"><div><div>{sync.email}</div><div className="small muted">{sync.activity === 'syncing' ? 'Sincronizando…' : sync.activity === 'error' ? '⚠️ No se pudo sincronizar (se reintenta solo)' : '✓ Sincronizado'}</div></div>
+              <button className="btn" onClick={() => void sync.signOut()}>Cerrar sesión</button></div>
+            <div className="card" style={{ background: 'var(--surface-2)', boxShadow: 'none' }}>
+              <div className="small muted">Código para invitar a tu pareja</div>
+              <div className="row between"><b className="num" style={{ fontSize: '1.3rem', letterSpacing: '.08em' }}>{sync.inviteCode}</b>
+                <button className="btn sm" onClick={() => { void navigator.clipboard?.writeText(sync.inviteCode ?? ''); toast.show('Código copiado') }}>Copiar</button></div>
+              <div className="small muted" style={{ marginTop: 4 }}>Lo usa una sola vez, al crear su cuenta. Cuando entren los dos, ya no sirve.</div>
+            </div>
+          </> : <>
+            <div className="small muted">Estás usando la app solo en este dispositivo. Iniciá sesión para sincronizar con tu pareja y con tus otros dispositivos.</div>
+            <button className="btn primary" style={{ alignSelf: 'flex-start' }} onClick={() => { localStorage.removeItem('gastos.skipAuth'); location.reload() }}>Iniciar sesión</button>
+          </>}
+        </section>
+      )}
 
       <section className="card stack"><h2>Nosotros</h2>
         <div className="grid g2">
@@ -84,7 +102,7 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
         {vault.status === 'none' ? <div className="small muted">Todavía no creaste la bóveda. Se crea desde la pestaña “Ahorros”.</div> : (
           <div className="row wrap">
             {vault.status === 'unlocked' && <><button className="btn" onClick={() => setPwModal(true)}>Cambiar clave maestra</button><button className="btn" onClick={vault.lock}>Bloquear ahora</button></>}
-            <button className="btn danger" onClick={() => { if (confirm('Esto BORRA ahorros e inversiones de este dispositivo y no se puede deshacer. ¿Seguro?')) vault.reset() }}>Borrar bóveda</button>
+            <button className="btn danger" onClick={() => { if (confirm(sync.status === 'ready' ? 'Esto BORRA ahorros e inversiones de TODOS los dispositivos, el tuyo y el de tu pareja, y no se puede deshacer. ¿Seguro?' : 'Esto BORRA ahorros e inversiones de este dispositivo y no se puede deshacer. ¿Seguro?')) vault.reset() }}>Borrar bóveda</button>
           </div>)}
         <div className="small muted">Se bloquea sola a los 5 minutos sin actividad.</div></section>
 

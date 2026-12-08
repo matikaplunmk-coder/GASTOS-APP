@@ -4,7 +4,9 @@ import { defaultState } from './lib/defaults'
 import { learn } from './lib/categorize'
 import { fetchBlue } from './lib/dolar'
 import { addMonths, daysInMonth, monthOf, pad, todayISO } from './lib/dates'
-import { createVault, saveVault, unlockVault, changePassword, type Unlocked, type VaultEnvelope } from './lib/crypto'
+import { createVault, saveVault, unlockVault, changePassword, openWithDek, type Unlocked, type VaultEnvelope } from './lib/crypto'
+import { applyRecords, type Kind, type Rec } from './sync/engine'
+import { useSync, type SyncApi } from './sync/useSync'
 
 const LS_STATE = 'gastos.state.v1'
 const LS_VAULT = 'gastos.vault.v1'
@@ -25,6 +27,7 @@ type Action =
   | { t: 'setRate'; rate: PublicState['rate'] }
   | { t: 'setRecurring'; recurring: Recurring[] }
   | { t: 'replaceAll'; state: PublicState }
+  | { t: 'applyRemote'; upserts: Rec[]; deletes: { kind: Kind; id: string }[] }
 
 function reducer(s: PublicState, a: Action): PublicState {
   switch (a.t) {
@@ -55,6 +58,7 @@ function reducer(s: PublicState, a: Action): PublicState {
     case 'setRate': return { ...s, rate: a.rate }
     case 'setRecurring': return { ...s, recurring: a.recurring }
     case 'replaceAll': return a.state
+    case 'applyRemote': return applyRecords(s, a.upserts, a.deletes)
   }
 }
 
@@ -95,6 +99,7 @@ interface Ctx {
   catById: (id: string) => Category | undefined
   refreshRate: () => Promise<void>
   rateLoading: boolean
+  sync: SyncApi
   vault: {
     status: VaultStatus
     data: VaultData | null
@@ -162,7 +167,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<VaultData | null>(null)
   const status: VaultStatus = !envelope ? 'none' : data ? 'unlocked' : 'locked'
 
-  const persist = (env: VaultEnvelope) => { localStorage.setItem(LS_VAULT, JSON.stringify(env)); setEnvelope(env) }
+  const syncRef = useRef<SyncApi | null>(null)
+  const persist = (env: VaultEnvelope) => { localStorage.setItem(LS_VAULT, JSON.stringify(env)); setEnvelope(env); syncRef.current?.pushVault(env) }
+  // el otro dispositivo guardó cambios en la bóveda: re-leerlos con la clave que ya tenemos
+  const adoptEnvelope = useCallback(async (env: VaultEnvelope) => {
+    localStorage.setItem(LS_VAULT, JSON.stringify(env)); setEnvelope(env)
+    if (unlocked.current) {
+      try { const d = await openWithDek(env, unlocked.current.dekRaw); unlocked.current = { ...unlocked.current, data: d }; setData(d) }
+      catch { unlocked.current = null; setData(null) } // distinta clave de datos: hay que desbloquear de nuevo
+    }
+  }, [])
+  const sync = useSync({ state, dispatch, envelope, adoptEnvelope })
+  syncRef.current = sync
+
 
   const vault = useMemo<Ctx['vault']>(() => ({
     status, data,
@@ -187,9 +204,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!unlocked.current || !envelope) return
       persist(await changePassword(envelope, unlocked.current, pw))
     },
-    reset: () => { localStorage.removeItem(LS_VAULT); unlocked.current = null; setEnvelope(null); setData(null) },
+    reset: () => { sync.deleteVault(); localStorage.removeItem(LS_VAULT); unlocked.current = null; setEnvelope(null); setData(null) },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [status, data, envelope])
+  }), [status, data, envelope, sync])
 
   // autobloqueo a los 5 min sin actividad
   useEffect(() => {
@@ -202,7 +219,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [status, vault.lock])
 
   const catById = useCallback((id: string) => state.categories.find((c) => c.id === id), [state.categories])
-  const value = useMemo(() => ({ state, dispatch, catById, refreshRate, rateLoading, vault }), [state, catById, refreshRate, rateLoading, vault])
+  const value = useMemo(() => ({ state, dispatch, catById, refreshRate, rateLoading, vault, sync }), [state, catById, refreshRate, rateLoading, vault, sync])
   return <C.Provider value={value}>{children}</C.Provider>
 }
 

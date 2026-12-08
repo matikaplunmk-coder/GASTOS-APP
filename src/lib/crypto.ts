@@ -107,3 +107,10 @@ export async function saveVault(env: VaultEnvelope, u: Unlocked): Promise<VaultE
 export async function changePassword(env: VaultEnvelope, u: Unlocked, newPassword: string): Promise<VaultEnvelope> {
   return { ...env, pw: await wrap(u.dekRaw, newPassword) }
 }
+
+/** Re-lee el contenido con la clave de datos ya conocida (cuando el otro dispositivo guarda cambios). */
+export async function openWithDek(env: VaultEnvelope, dekRaw: Uint8Array): Promise<VaultData> {
+  const key = await importDek(dekRaw)
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(env.iv) as BufferSource }, key, unb64(env.ct) as BufferSource)
+  return JSON.parse(dec.decode(pt)) as VaultData
+}
