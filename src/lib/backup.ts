@@ -46,7 +46,7 @@ export function parseBackup(text: string): Backup {
   if (!categories.length) throw new Error('La copia no tiene categorías.')
   const expenses = all<PublicState['expenses'][number]>('gastos', d.expenses, (e) => str(e.id) && num(e.amount) && str(e.description) && str(e.categoryId) && day(e.date) && who(e.who) && num(e.createdAt))
   const recurring = all<PublicState['recurring'][number]>('gastos fijos', d.recurring, (r) => str(r.id) && num(r.amount) && str(r.description) && str(r.categoryId) && num(r.dayOfMonth) && who(r.who))
-  const incomes = all<PublicState['incomes'][number]>('sueldos', d.incomes, (i) => str(i.id) && month(i.month) && who(i.who) && num(i.amount))
+  const incomes = all<PublicState['incomes'][number]>('sueldos', d.incomes, (i) => str(i.id) && month(i.month) && who(i.who) && num(i.amount) && (i.note === undefined || str(i.note)))
   const v = j.vault
   if (v !== null && !(isObj(v) && v.v === 1 && isObj(v.pw) && isObj(v.rec) && str(v.iv) && str(v.ct))) throw new Error('El archivo está dañado: bóveda de ahorros.')
   return {

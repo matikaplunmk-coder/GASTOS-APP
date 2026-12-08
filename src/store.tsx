@@ -22,7 +22,8 @@ type Action =
   | { t: 'setCategories'; categories: Category[] }
   | { t: 'deleteCategory'; id: string; moveTo: string }
   | { t: 'reassign'; from: string; to: string }
-  | { t: 'setIncome'; month: string; who: PersonId; amount: number }
+  | { t: 'saveIncome'; income: Income }
+  | { t: 'deleteIncome'; id: string }
   | { t: 'setNames'; names: Record<PersonId, string> }
   | { t: 'setMe'; me: PersonId }
   | { t: 'setTheme'; theme: PublicState['theme'] }
@@ -51,10 +52,9 @@ function reducer(s: PublicState, a: Action): PublicState {
     }
     case 'reassign':
       return { ...s, expenses: s.expenses.map((e) => (e.categoryId === a.from ? { ...e, categoryId: a.to } : e)) }
-    case 'setIncome': {
-      const rest = s.incomes.filter((i) => !(i.month === a.month && i.who === a.who))
-      return { ...s, incomes: a.amount > 0 ? [...rest, { id: uid(), month: a.month, who: a.who, amount: a.amount }] : rest }
-    }
+    case 'saveIncome':
+      return { ...s, incomes: s.incomes.some((x) => x.id === a.income.id) ? s.incomes.map((x) => (x.id === a.income.id ? a.income : x)) : [...s.incomes, a.income] }
+    case 'deleteIncome': return { ...s, incomes: s.incomes.filter((x) => x.id !== a.id) }
     case 'setNames': return { ...s, names: a.names }
     case 'setMe': return { ...s, me: a.me }
     case 'setTheme': return { ...s, theme: a.theme }

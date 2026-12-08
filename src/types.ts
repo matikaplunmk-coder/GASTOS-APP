@@ -34,6 +34,8 @@ export interface Income {
   month: string // YYYY-MM
   who: PersonId
   amount: number
+  /** a qué corresponde, ej. "Sueldo de noviembre" o "Aguinaldo" */
+  note?: string
 }
 
 export interface PublicState {
