@@ -19,6 +19,7 @@ function Credentials() {
   const { sync } = useApp()
   const [mode, setMode] = useState<'in' | 'up'>('in')
   const [email, setEmail] = useState(''); const [pw, setPw] = useState('')
+  const [show, setShow] = useState(false)
   return (
     <form className="card stack" onSubmit={(e) => { e.preventDefault(); void (mode === 'in' ? sync.signIn(email, pw) : sync.signUp(email, pw)) }}>
       <div className="seg" role="tablist" style={{ alignSelf: 'center' }}>
@@ -26,7 +27,9 @@ function Credentials() {
         <button type="button" role="tab" aria-selected={mode === 'up'} className={mode === 'up' ? 'on' : ''} onClick={() => setMode('up')}>Crear cuenta</button>
       </div>
       <label className="field"><span>Email</span><input className="input" type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-      <label className="field"><span>Contraseña</span><input className="input" type="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} required minLength={6} value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+      <label className="field"><span>Contraseña</span>
+        <div className="row"><input className="input" type={show ? 'text' : 'password'} autoComplete={mode === 'in' ? 'current-password' : 'new-password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} required minLength={6} value={pw} onChange={(e) => setPw(e.target.value)} />
+          <button type="button" className="btn sm" onClick={() => setShow(!show)} aria-pressed={show}>{show ? 'Ocultar' : 'Mostrar'}</button></div></label>
       {sync.error && <div className="small bad" role="alert">{sync.error}</div>}
       <button className="btn primary" disabled={sync.busy}>{sync.busy ? 'Un momento…' : mode === 'in' ? 'Ingresar' : 'Crear cuenta'}</button>
       <div className="small muted">Esta contraseña es la de la cuenta. La clave de los ahorros es otra, y se crea después.</div>
