@@ -176,9 +176,9 @@ export function useSync({ state, dispatch, envelope, adoptEnvelope }: Deps): Syn
   return useMemo<SyncApi>(() => ({
     status: !sb ? 'disabled' : !loaded ? 'loading' : !session ? 'signedout' : hh === undefined ? 'loading' : hh === null ? 'nohousehold' : 'ready',
     skipped, email: session?.user.email, inviteCode: hh?.code, person: hh?.person, busy, error, activity,
-    signIn: (email, password) => run(async () => { const { error: e } = await sb!.auth.signInWithPassword({ email, password }); if (e) throw e }),
+    signIn: (email, password) => run(async () => { const { error: e } = await sb!.auth.signInWithPassword({ email: email.trim().toLowerCase(), password }); if (e) throw e }),
     signUp: (email, password) => run(async () => {
-      const { data, error: e } = await sb!.auth.signUp({ email, password }); if (e) throw e
+      const { data, error: e } = await sb!.auth.signUp({ email: email.trim().toLowerCase(), password }); if (e) throw e
       if (!data.session) throw new Error('Tu proyecto de Supabase todavía pide confirmar el email. Desactivá “Confirm email” o revisá tu correo.')
     }),
     signOut: () => run(async () => { await sb!.auth.signOut(); setHh(undefined); setReady(false); pushed.current = new Map() }),
