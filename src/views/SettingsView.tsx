@@ -5,6 +5,7 @@ import { fmtARS, parseAmount } from '../lib/format'
 import { expensesToCSV, parseCSV } from '../lib/csv'
 import { norm, suggestCategory } from '../lib/categorize'
 import { todayISO } from '../lib/dates'
+import { inYear, yearsOf } from '../lib/archive'
 import { backupName, makeBackup, parseBackup, restoreInto, type Backup } from '../lib/backup'
 import { Modal, useToast } from '../components/ui'
 import type { Expense } from '../types'
@@ -23,6 +24,7 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
   const [pwModal, setPwModal] = useState(false)
   const [accPw, setAccPw] = useState(false)
   const bfile = useRef<HTMLInputElement>(null)
+  const [archive, setArchive] = useState(false)
   const [pending, setPending] = useState<Backup | null>(null)
   const [lastBackup, setLastBackup] = useState(() => localStorage.getItem('gastos.lastBackup'))
   const daysSince = lastBackup ? Math.floor((Date.now() - new Date(lastBackup).getTime()) / 864e5) : null
@@ -115,7 +117,10 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
           <button className="btn" onClick={() => bfile.current?.click()}>⬆ Restaurar desde una copia</button>
           <input ref={bfile} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void readBackup(f); e.target.value = '' }} />
         </div>
-        <div className="small muted">El archivo muestra tus gastos y sueldos sin cifrar. Guardalo en un lugar privado.</div></section>
+        <div className="small muted">El archivo muestra tus gastos y sueldos sin cifrar. Guardalo en un lugar privado.</div>
+        <hr style={{ border: 0, borderTop: '1px solid var(--border)', width: '100%' }} />
+        <div className="small muted"><b>Archivar un año:</b> descarga ese año y después lo borra de la app para liberar espacio. Sirve cuando pasan varios años.</div>
+        <button className="btn" style={{ alignSelf: 'flex-start' }} disabled={!state.expenses.length} onClick={() => setArchive(true)}>🗄 Archivar un año…</button></section>
 
       <section className="card stack"><h2>Datos</h2>
         <div className="row wrap">
@@ -137,6 +142,7 @@ export default function SettingsView({ goCats }: { goCats: () => void }) {
         Versión {__BUILD__} · sincronización: {sync.status === 'disabled' ? <b className="bad">NO configurada (faltan las claves de Supabase en esta versión)</b> : <b className="good">configurada</b>}
       </div>
 
+      {archive && <ArchiveModal onBackup={downloadBackup} onClose={() => setArchive(false)} onDone={(m) => { setArchive(false); toast.show(m) }} />}
       {pending && (
         <Modal title="¿Restaurar esta copia?" onClose={() => setPending(null)}>
           <div className="stack">
@@ -193,6 +199,43 @@ function AccountPwModal({ onClose, onDone }: { onClose: () => void; onDone: () =
         {sync.error && <div className="small bad" role="alert">{sync.error}</div>}
         <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" disabled={a.length < 6 || sync.busy}>Cambiar</button></div>
       </form>
+    </Modal>
+  )
+}
+
+function ArchiveModal({ onBackup, onClose, onDone }: { onBackup: () => void; onClose: () => void; onDone: (m: string) => void }) {
+  const { state, dispatch } = useApp()
+  const years = yearsOf(state.expenses)
+  const [year, setYear] = useState(years.find((y) => y < String(new Date().getFullYear())) ?? years[0])
+  const [saved, setSaved] = useState(false)
+  const [typed, setTyped] = useState('')
+  const rows = inYear(state.expenses, year)
+  const total = rows.reduce((a, e) => a + e.amount, 0)
+  const current = year === String(new Date().getFullYear())
+  const pick = (y: string) => { setYear(y); setSaved(false); setTyped('') }
+  return (
+    <Modal title="Archivar un año" onClose={onClose}>
+      <div className="stack">
+        <label className="field"><span>Año a archivar</span>
+          <select className="input" value={year} onChange={(e) => pick(e.target.value)}>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
+        <div className="card" style={{ boxShadow: 'none', background: 'var(--surface-2)' }}><b>{rows.length} gastos</b> por <b className="num">{fmtARS(total)}</b></div>
+        {current && <div className="small bad">⚠️ Es el año en curso: se borrarían también los gastos que cargaste hasta hoy.</div>}
+
+        <div><div className="small" style={{ marginBottom: 6 }}><b>1.</b> Descargá y guardá el archivo (es obligatorio):</div>
+          <div className="row wrap">
+            <button className="btn" onClick={() => { onBackup(); setSaved(true) }}>⬇ Copia completa</button>
+            <button className="btn" onClick={() => { download(`gastos-${year}.csv`, expensesToCSV(rows, state.categories, state.names)); setSaved(true) }}>⬇ Gastos {year} (CSV)</button>
+          </div>
+          {saved && <div className="small good" style={{ marginTop: 6 }}>✓ Descargado. Revisá que esté en tu carpeta de descargas.</div>}</div>
+
+        <label className="field"><span><b>2.</b> Escribí <b>{year}</b> para confirmar</span>
+          <input className="input" inputMode="numeric" value={typed} disabled={!saved} onChange={(e) => setTyped(e.target.value)} placeholder={saved ? year : 'Primero descargá el archivo'} /></label>
+        <div className="small muted">Se borran de este dispositivo y de la nube (también del celu de tu pareja). Los sueldos, categorías y ahorros no se tocan. Para recuperar el año, usá “Restaurar desde una copia”, que reemplaza lo actual.</div>
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button className="btn" onClick={onClose}>Cancelar</button>
+          <button className="btn primary" disabled={!saved || typed.trim() !== year || !rows.length} onClick={() => { dispatch({ t: 'archiveYear', year }); onDone(`Año ${year} archivado: ${rows.length} gastos borrados`) }}>Archivar y borrar</button>
+        </div>
+      </div>
     </Modal>
   )
 }

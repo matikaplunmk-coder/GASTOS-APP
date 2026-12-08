@@ -4,12 +4,16 @@ import { useApp } from '../store'
 import { addDays, dayLabel, monthLabel, parseISO, periodLabel, rangeFor, shiftRef, todayISO, type Period } from '../lib/dates'
 import { byCategory, inRange, sum } from '../lib/stats'
 import { fmtARS, fmtCompact, fmtPct, fmtUSD } from '../lib/format'
-import { CatDot, ChartTip } from '../components/ui'
+import { CatDot, ChartTip, useToast } from '../components/ui'
+import ExpenseModal from '../components/ExpenseModal'
+import type { Expense } from '../types'
 
 const LABELS: Record<Period, string> = { day: 'Día', week: 'Semana', month: 'Mes', year: 'Año' }
 
 export default function DashView() {
-  const { state, catById } = useApp()
+  const { state, dispatch, catById } = useApp()
+  const toast = useToast()
+  const [editing, setEditing] = useState<Expense | null>(null)
   const [period, setPeriod] = useState<Period>('month')
   const [ref, setRef] = useState(todayISO())
   const [filterCat, setFilterCat] = useState<string | null>(null)
@@ -144,10 +148,11 @@ export default function DashView() {
               {[...items].sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 200).map((e) => {
                 const c = catById(e.categoryId)
                 return (
-                  <li key={e.id}>
+                  <li key={e.id} role="button" tabIndex={0} aria-label={`Editar ${e.description}, ${fmtARS(e.amount)}`} style={{ cursor: 'pointer' }}
+                    onClick={() => setEditing(e)} onKeyDown={(k) => (k.key === 'Enter' || k.key === ' ') && (k.preventDefault(), setEditing(e))}>
                     <CatDot color={c?.color ?? '#a8a29e'} icon={c?.icon ?? '❔'} />
-                    <div className="grow"><div className="ellipsis">{e.description}</div><div className="small muted">{dayLabel(e.date)} · {c?.name} · {state.names[e.who]}{e.recurringId ? ' · fijo' : ''}</div></div>
-                    <b className="num">{fmtARS(e.amount)}</b>
+                    <div className="grow"><div className="ellipsis">{e.description}</div><div className="small muted">{dayLabel(e.date)} · {c?.name ?? 'Sin categoría'} · {state.names[e.who]}{e.recurringId ? ' · fijo' : ''}</div></div>
+                    <b className="num">{fmtARS(e.amount)}</b><span className="muted" aria-hidden>✎</span>
                   </li>
                 )
               })}
@@ -155,6 +160,8 @@ export default function DashView() {
           </section>
         </>
       )}
+      {editing && <ExpenseModal expense={editing} onClose={() => setEditing(null)} onDeleted={(x) => toast.show('Gasto eliminado', 'Deshacer', () => dispatch({ t: 'addExpense', e: x }))} />}
+      {toast.node}
     </div>
   )
 }

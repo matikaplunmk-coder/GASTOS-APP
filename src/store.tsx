@@ -5,6 +5,7 @@ import { learn } from './lib/categorize'
 import { fetchBlue } from './lib/dolar'
 import { addMonths, daysInMonth, monthOf, pad, todayISO } from './lib/dates'
 import { createVault, saveVault, unlockVault, changePassword, openWithDek, type Unlocked, type VaultEnvelope } from './lib/crypto'
+import { withoutYear } from './lib/archive'
 import { applyRecords, type Kind, type Rec } from './sync/engine'
 import { useSync, type SyncApi } from './sync/useSync'
 
@@ -16,6 +17,7 @@ type Action =
   | { t: 'addExpense'; e: Expense }
   | { t: 'updateExpense'; e: Expense }
   | { t: 'deleteExpense'; id: string }
+  | { t: 'archiveYear'; year: string }
   | { t: 'learn'; text: string; categoryId: string }
   | { t: 'setCategories'; categories: Category[] }
   | { t: 'deleteCategory'; id: string; moveTo: string }
@@ -34,6 +36,7 @@ function reducer(s: PublicState, a: Action): PublicState {
     case 'addExpense': return { ...s, expenses: [a.e, ...s.expenses] }
     case 'updateExpense': return { ...s, expenses: s.expenses.map((e) => (e.id === a.e.id ? a.e : e)) }
     case 'deleteExpense': return { ...s, expenses: s.expenses.filter((e) => e.id !== a.id) }
+    case 'archiveYear': return { ...s, expenses: withoutYear(s.expenses, a.year) }
     case 'learn': return { ...s, learned: learn(s.learned, a.text, a.categoryId) }
     case 'setCategories': return { ...s, categories: a.categories }
     case 'deleteCategory': {

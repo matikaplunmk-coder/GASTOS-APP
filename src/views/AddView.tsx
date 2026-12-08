@@ -4,6 +4,7 @@ import { suggestCategory } from '../lib/categorize'
 import { fmtARS, parseAmount } from '../lib/format'
 import { dayLabel, todayISO } from '../lib/dates'
 import { CatDot, useToast } from '../components/ui'
+import ExpenseModal from '../components/ExpenseModal'
 import type { Expense } from '../types'
 
 export default function AddView() {
@@ -15,6 +16,7 @@ export default function AddView() {
   const [who, setWho] = useState(state.me)
   const [repeat, setRepeat] = useState(false)
   const toast = useToast()
+  const [editing, setEditing] = useState<Expense | null>(null)
   const amountRef = useRef<HTMLInputElement>(null)
 
   const suggested = useMemo(() => suggestCategory(desc, state.categories, state.learned), [desc, state.categories, state.learned])
@@ -99,7 +101,7 @@ export default function AddView() {
               return (
                 <li key={e.id}>
                   <CatDot color={c?.color ?? '#a8a29e'} icon={c?.icon ?? '❔'} />
-                  <div className="grow"><div className="ellipsis">{e.description}</div><div className="small muted">{c?.name} · {state.names[e.who]}</div></div>
+                  <div className="grow" role="button" tabIndex={0} style={{ cursor: 'pointer' }} aria-label={`Editar ${e.description}`} onClick={() => setEditing(e)} onKeyDown={(k) => (k.key === 'Enter' || k.key === ' ') && (k.preventDefault(), setEditing(e))}><div className="ellipsis">{e.description}</div><div className="small muted">{c?.name} · {state.names[e.who]}</div></div>
                   <b className="num">{fmtARS(e.amount)}</b>
                   <button className="btn ghost sm" aria-label={`Borrar ${e.description}`} onClick={() => {
                     dispatch({ t: 'deleteExpense', id: e.id })
@@ -111,6 +113,7 @@ export default function AddView() {
           </ul>
         )}
       </section>
+      {editing && <ExpenseModal expense={editing} onClose={() => setEditing(null)} onDeleted={(x) => toast.show('Gasto eliminado', 'Deshacer', () => dispatch({ t: 'addExpense', e: x }))} />}
       {toast.node}
     </div>
   )
