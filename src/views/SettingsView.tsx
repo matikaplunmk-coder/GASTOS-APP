@@ -255,8 +255,40 @@ function RecurringModal({ rec, onClose, onDone }: { rec: Recurring; onClose: () 
   const [day, setDay] = useState(String(rec.dayOfMonth))
   const [who, setWho] = useState(rec.who)
   const [apply, setApply] = useState(true)
+  const [removing, setRemoving] = useState(false)
+  const [mode, setMode] = useState<'stop' | 'month' | 'all'>('stop')
+  const generated = state.expenses.filter((e) => e.recurringId === rec.id)
   const value = parseAmount(amount); const d = Number(day)
   const valid = Number.isFinite(value) && value > 0 && Number.isInteger(d) && d >= 1 && d <= 31 && state.categories.some((c) => c.id === cat)
+  if (removing) {
+    const opts: { id: 'stop' | 'month' | 'all'; label: string; hint: string; show: boolean }[] = [
+      { id: 'stop', label: 'Solo dejar de repetirlo', hint: 'Lo ya cargado se conserva, y desde el mes que viene no se genera más.', show: true },
+      { id: 'month', label: 'Dejar de repetirlo y borrar el de este mes', hint: `Borra ${fmtARS(thisMonth?.amount ?? 0)} de este mes. Los meses anteriores quedan.`, show: !!thisMonth },
+      { id: 'all', label: `Dejar de repetirlo y borrar los ${generated.length} gastos que generó`, hint: 'Borra todos los meses cargados desde este gasto fijo.', show: generated.length > 1 },
+    ]
+    return (
+      <Modal title={`Quitar “${rec.description}”`} onClose={() => setRemoving(false)}>
+        <div className="stack" role="radiogroup" aria-label="Qué hacer">
+          {opts.filter((o) => o.show).map((o) => (
+            <label key={o.id} className="card row" style={{ boxShadow: 'none', alignItems: 'flex-start', borderColor: mode === o.id ? 'var(--primary)' : undefined, cursor: 'pointer' }}>
+              <input type="radio" name="mode" checked={mode === o.id} onChange={() => setMode(o.id)} style={{ marginTop: 4, accentColor: 'var(--primary)' }} />
+              <span><b>{o.label}</b><br /><span className="small muted">{o.hint}</span></span>
+            </label>
+          ))}
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" onClick={() => setRemoving(false)}>Volver</button>
+            <button className="btn primary" onClick={() => {
+              dispatch({ t: 'setRecurring', recurring: state.recurring.filter((x) => x.id !== rec.id) })
+              const del = mode === 'all' ? generated : mode === 'month' && thisMonth ? [thisMonth] : []
+              del.forEach((e) => dispatch({ t: 'deleteExpense', id: e.id }))
+              onDone(del.length ? `Gasto fijo quitado y ${del.length} gasto${del.length === 1 ? '' : 's'} borrado${del.length === 1 ? '' : 's'}` : 'Gasto fijo quitado')
+            }}>Quitar</button>
+          </div>
+        </div>
+      </Modal>
+    )
+  }
+
   return (
     <Modal title="Editar gasto fijo" onClose={onClose}>
       <form className="stack" onSubmit={(e) => {
@@ -279,7 +311,7 @@ function RecurringModal({ rec, onClose, onDone }: { rec: Recurring; onClose: () 
           : <div className="small muted">Este mes todavía no se generó. El cambio se usa desde la próxima vez.</div>}
         <div className="small muted">Los meses anteriores no se modifican. Para corregir uno puntual, tocalo en la pestaña Gastos.</div>
         <div className="row between wrap">
-          <button type="button" className="btn danger" onClick={() => { if (confirm(`¿Dejar de repetir “${rec.description}”? Los gastos ya cargados se conservan.`)) { dispatch({ t: 'setRecurring', recurring: state.recurring.filter((x) => x.id !== rec.id) }); onDone('Gasto fijo quitado') } }}>🗑 Quitar</button>
+          <button type="button" className="btn danger" onClick={() => setRemoving(true)}>🗑 Quitar</button>
           <div className="row"><button type="button" className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" disabled={!valid}>Guardar</button></div>
         </div>
       </form>
